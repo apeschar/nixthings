@@ -29,6 +29,7 @@
           ./modules/checkmk.nix
           ./modules/mosh.nix
           ./modules/restic.nix
+          ./modules/sops.nix
           ./modules/ssh.nix
           ./modules/tools.nix
           ./modules/nix.nix
