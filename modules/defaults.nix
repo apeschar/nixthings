@@ -11,6 +11,8 @@
     "rxrpc"
   ];
 in {
+  imports = [./memtest.nix];
+
   systemd.enableEmergencyMode = false;
 
   # Recover from kernel panics even on hosts without a watchdog device.
