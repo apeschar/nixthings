@@ -40,11 +40,14 @@
           ./modules/acme.nix
           ./modules/persistence.nix
           ./modules/local-dns.nix
+          ./modules/php-security.nix
           {users.users.root.openssh.authorizedKeys.keys = self.lib.sshKeys.albert;}
         ];
       };
       default = self.nixosModules.nixthings;
     };
+
+    overlays.phpSecurity = import ./lib/php-security-overlay.nix;
 
     overlays.default = lib.composeExtensions checkmk.overlays.default (_: prev: {
       check_mk_agent = prev.check_mk_agent.override {
