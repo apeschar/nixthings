@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Pin the latest PHP releases from php.net in php-security.json.
+
+For every supported minor version, fetch the latest release from php.net's
+release API, download the tarball nixpkgs uses (tar.bz2) into the Nix store
+and check it against the SHA-256 published by php.net. Only releases newer
+than our nixpkgs pins actually get built (see lib/php-security-overlay.nix).
+"""
+
+import base64
+import json
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parent.parent / "php-security.json"
+
+
+def latest(minor):
+    url = f"https://www.php.net/releases/index.php?json&version={minor}&t={int(time.time())}"
+    with urllib.request.urlopen(url, timeout=30) as response:
+        return json.load(response)
+
+
+def main():
+    pins = {}
+    for minor, current in json.loads(OUT.read_text()).items():
+        release = latest(minor)
+        version = release["version"]
+        if not re.fullmatch(re.escape(minor) + r"\.[0-9]+", version):
+            sys.exit(f"Unexpected version for PHP {minor}: {version}")
+        if int(version.split('.')[-1]) < int(current['version'].split('.')[-1]):
+            sys.exit(f"Refusing stale PHP release {version} (already pinned {current['version']})")
+        filename = f"php-{version}.tar.bz2"
+        source = next(s for s in release["source"] if s["filename"] == filename)
+        url = f"https://www.php.net/distributions/{filename}"
+        prefetched = json.loads(
+            subprocess.check_output(
+                ["nix", "store", "prefetch-file", "--json", "--hash-type", "sha256", url]
+            )
+        )
+        sri = prefetched["hash"]
+        actual = base64.b64decode(sri.removeprefix("sha256-")).hex()
+        if actual != source["sha256"]:
+            sys.exit(f"{filename}: sha256 {actual} does not match php.net's {source['sha256']}")
+        print(f"{minor}: {version} ({release['date']}, tags: {', '.join(release.get('tags', [])) or '-'}) {sri}")
+        pins[minor] = {"version": version, "hash": sri}
+
+    OUT.write_text(json.dumps(pins, indent=2) + "\n")
+    print(f"wrote {OUT}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,18 @@
+{
+  "8.3": {
+    "version": "8.3.38",
+    "hash": "sha256-wIU8RNzY6SrEfLqQg72FQ97nVyVtNf/ZB4HwC/QoNcc="
+  },
+  "8.4": {
+    "version": "8.4.29",
+    "hash": "sha256-eJUQUG+RV7Z8hIyfFnTXL8/LNK7egOGGYNM2aeTa+fc="
+  },
+  "8.5": {
+    "version": "8.5.14",
+    "hash": "sha256-WUYwOQMRtaVBTBCXYpDBx8zInf1lJ+qMqSh7ZkMJPFU="
+  },
+  "8.6": {
+    "version": "8.6.1",
+    "hash": "sha256-hS0O+YWhrslcicaL6cGgn3wNH4fxMFmEwEQdOgmLKAg="
+  }
+}
