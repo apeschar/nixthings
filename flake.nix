@@ -140,6 +140,38 @@
         if self.tests == []
         then pkgs.runCommand "lib-tests" {} "touch $out"
         else throw "lib tests failed: ${builtins.toJSON self.tests}";
+      kernel-modules = pkgs.testers.runNixOSTest {
+        name = "nixthings-kernel-modules";
+        nodes.machine = {
+          imports = [./modules/kernel-modules.nix];
+          nixthings.allowedKernelModules = ["sctp"];
+          environment.systemPackages = [pkgs.openssl];
+        };
+        testScript = ''
+          machine.wait_for_unit("multi-user.target")
+          for module in ["tls", "tcp-ulp-tls", "dccp", "rds", "hfsplus"]:
+              machine.fail(f"modprobe {module}")
+          machine.fail("grep -qw ^tls /proc/modules")
+          # Allowed and unrelated modules still load.
+          machine.succeed("modprobe sctp")
+          machine.succeed("modprobe dummy")
+          # A disabled module loaded behind modprobe's back is unloaded on activation.
+          machine.succeed("insmod $(modinfo -n tls)")
+          machine.succeed("grep -qw ^tls /proc/modules")
+          machine.succeed("/run/current-system/activate")
+          machine.fail("grep -qw ^tls /proc/modules")
+          machine.succeed("grep -qw ^sctp /proc/modules")
+          # TLS clients that try kTLS fall back to userspace TLS.
+          machine.succeed(
+              "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj /CN=localhost"
+              " -keyout /tmp/key.pem -out /tmp/cert.pem"
+          )
+          machine.succeed("(openssl s_server -ktls -accept 4433 -key /tmp/key.pem -cert /tmp/cert.pem -www >/dev/null 2>&1 &)")
+          machine.wait_for_open_port(4433)
+          machine.succeed("printf 'GET / HTTP/1.0\\r\\n\\r\\n' | openssl s_client -ktls -connect 127.0.0.1:4433 -quiet 2>/dev/null | grep -q 'HTTP/1.0 200'")
+          machine.fail("grep -qw ^tls /proc/modules")
+        '';
+      };
       checkmk-agent = pkgs.runCommand "checkmk-agent-smoke" {} ''
         ${pkgs.bash}/bin/bash -n ${agent}/bin/.check_mk_agent-wrapped
         ${pkgs.gnugrep}/bin/grep -F 'echo "Version: 2.5.0p15"' ${agent}/bin/.check_mk_agent-wrapped
