@@ -3,15 +3,8 @@
   lib,
   pkgs,
   ...
-}: let
-  disabledKernelModules = [
-    "algif_aead"
-    "esp4"
-    "esp6"
-    "rxrpc"
-  ];
-in {
-  imports = [./memtest.nix];
+}: {
+  imports = [./memtest.nix ./kernel-modules.nix];
 
   systemd.enableEmergencyMode = false;
 
@@ -25,9 +18,4 @@ in {
 
   users.mutableUsers = false;
 
-  boot.loader.grub.configurationLimit = 10;
-  boot.extraModprobeConfig =
-    lib.concatMapStrings
-    (module: "install ${module} ${pkgs.coreutils}/bin/false\n")
-    disabledKernelModules;
-}
+  boot.loader.grub.configurationLimit = 10;}
