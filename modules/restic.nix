@@ -123,7 +123,7 @@ with lib; {
       mkIf retention.enable {
         script = ''
           ${lock}
-          exec ${lib.escapeShellArgs (["${cfg.package}/bin/restic" "--cache-dir=${cfg.cacheDirectory}" command] ++ args)} ${optionalString (command == "forget") ''--host "$(${pkgs.coreutils}/bin/uname -n)"''}
+          exec ${lib.escapeShellArgs (["${cfg.package}/bin/restic" "--cache-dir=${cfg.cacheDirectory}" command] ++ args)}
         '';
         after =
           ["restic.service" "restic-prune-cache.service"]
@@ -213,6 +213,8 @@ with lib; {
           ${lib.escapeShellArgs ([
               "restic"
               "backup"
+              "--host"
+              config.networking.hostName
               "--cache-dir=${cfg.cacheDirectory}"
               "--verbose"
               pool
@@ -249,6 +251,10 @@ with lib; {
 
       assertions = [
         {
+          assertion = config.networking.hostName != "";
+          message = "kibo.restic requires a non-empty networking.hostName";
+        }
+        {
           assertion =
             !retention.enable
             || any (n: n > 0) [
@@ -264,6 +270,8 @@ with lib; {
       systemd.timers.restic-forget = maintenanceTimer retention.forgetAt;
       systemd.timers.restic-prune = maintenanceTimer retention.pruneAt;
       systemd.services.restic-forget = maintenance "forget" ([
+          "--host"
+          config.networking.hostName
           "--path"
           "/tmp/${cfg.pool}"
           "--keep-daily"

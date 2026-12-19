@@ -9,6 +9,7 @@
       modules = [
         ../modules/restic.nix
         {
+          networking.hostName = "backup-test";
           kibo.restic =
             {
               enable = true;
@@ -38,20 +39,20 @@ in
       mkdir -p /tmp/rpool/{state,other}
       # Outside the 48h window, the middle hour should not survive daily retention.
       for hour in 01 02 03; do
-        restic backup --time "2024-12-27 $hour:00:00" /tmp/rpool/state
+        restic backup --time "2024-12-27 $hour:00:00" --host backup-test /tmp/rpool/state
       done
       for i in 1 2 3; do
         echo "$i" >/tmp/rpool/state/value
-        restic backup --time "2025-01-01 01:0$i:00" /tmp/rpool/state
+        restic backup --time "2025-01-01 01:0$i:00" --host backup-test /tmp/rpool/state
         echo other >/tmp/rpool/state/value
         restic backup --time "2025-01-01 01:0$i:00" --host other /tmp/rpool/state
-        restic backup --time "2025-01-01 01:0$i:00" /tmp/rpool/other
+        restic backup --time "2025-01-01 01:0$i:00" --host backup-test /tmp/rpool/other
       done
       ( ${services.restic-forget.script} )
       restic snapshots --json | jq -e 'length == 9 and (all(.[]; .time | startswith("2024-12-27T02:") | not)) and ([.[] | select(.hostname == "other")] | length == 3) and ([.[] | select(.paths == ["/tmp/rpool/other"])] | length == 3)'
       ( ${services.restic-prune.script} )
       restic check --read-data
-      restic dump --host "$(uname -n)" --path /tmp/rpool/state latest /tmp/rpool/state/value > restored
+      restic dump --host backup-test --path /tmp/rpool/state latest /tmp/rpool/state/value > restored
       grep -Fx 3 restored
       touch $out
     ''
