@@ -136,6 +136,7 @@
           machine.wait_until_succeeds("getent ahosts host.dnstest.internal | grep -F 192.0.2.10")
         '';
       };
+      restic-snapshots = pkgs.testers.runNixOSTest (import ./tests/restic-snapshots.nix);
       lib-tests =
         if self.tests == []
         then pkgs.runCommand "lib-tests" {} "touch $out"
