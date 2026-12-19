@@ -64,6 +64,43 @@ with lib; {
         default = [];
       };
 
+      retention = {
+        enable = mkEnableOption ''
+          scheduled snapshot removal and repository pruning. Use a dedicated
+          repository with recoverable deletes; never grant the host permission
+          to permanently delete object versions
+        '';
+
+        keepHourly = mkOption {
+          type = types.ints.unsigned;
+          default =
+            if config.kibo.restic.startAt == "daily"
+            then 0
+            else 48;
+          defaultText = literalExpression ''if config.kibo.restic.startAt == "daily" then 0 else 48'';
+        };
+        keepDaily = mkOption {
+          type = types.ints.unsigned;
+          default = 14;
+        };
+        keepWeekly = mkOption {
+          type = types.ints.unsigned;
+          default = 8;
+        };
+        keepMonthly = mkOption {
+          type = types.ints.unsigned;
+          default = 6;
+        };
+        forgetAt = mkOption {
+          type = types.str;
+          default = "*-*-* 02:15:00";
+        };
+        pruneAt = mkOption {
+          type = types.str;
+          default = "Sun *-*-* 04:15:00";
+        };
+      };
+
       startAt = mkOption {
         type = types.str;
         default = "hourly";
@@ -74,6 +111,42 @@ with lib; {
   config = let
     cfg = config.kibo.restic;
     excludeFilesystems = [cfg.cacheDataset] ++ cfg.excludeFilesystems;
+    inherit (cfg) retention;
+    # Lock the shared mount, not PrivateTmp. Wait before creating ZFS clones
+    # if a long prune is still running at the next backup interval.
+    lock = optionalString retention.enable ''
+      exec 9<${escapeShellArg cfg.cacheDirectory}
+      ${pkgs.util-linux}/bin/flock 9
+    '';
+    maintenance = command: args:
+      mkIf retention.enable {
+        script = ''
+          ${lock}
+          exec ${cfg.package}/bin/restic --cache-dir=${escapeShellArg cfg.cacheDirectory} ${command} ${concatStringsSep " " args}
+        '';
+        after =
+          ["restic.service" "restic-prune-cache.service"]
+          ++ optional (command == "prune") "restic-forget.service";
+        unitConfig.RequiresMountsFor = [cfg.cacheDirectory];
+        environment.GOGC = "20";
+        serviceConfig = {
+          Type = "oneshot";
+          EnvironmentFile = cfg.secrets;
+          PrivateTmp = true;
+          CPUWeight = 50;
+        };
+        stopIfChanged = false;
+        restartIfChanged = false;
+      };
+    maintenanceTimer = schedule:
+      mkIf retention.enable {
+        wantedBy = ["timers.target"];
+        timerConfig = {
+          OnCalendar = schedule;
+          RandomizedDelaySec = "30m";
+          Persistent = true;
+        };
+      };
   in
     mkIf cfg.enable {
       fileSystems.${cfg.cacheDirectory} = {
@@ -107,6 +180,7 @@ with lib; {
         script = pkgs.writeShellScript "restic" ''
           set -euo pipefail
 
+          ${lock}
           ${destroySnapshotsScript}
 
           snapshotName=${lib.escapeShellArg snapshotName}-$(xxd -l 8 -p /dev/urandom)
@@ -171,6 +245,32 @@ with lib; {
         stopIfChanged = false;
         restartIfChanged = false;
       };
+
+      assertions = [
+        {
+          assertion =
+            !retention.enable
+            || any (n: n > 0) [
+              retention.keepHourly
+              retention.keepDaily
+              retention.keepWeekly
+              retention.keepMonthly
+            ];
+          message = "kibo.restic.retention requires at least one positive keep count";
+        }
+      ];
+
+      systemd.timers.restic-forget = maintenanceTimer retention.forgetAt;
+      systemd.timers.restic-prune = maintenanceTimer retention.pruneAt;
+      systemd.services.restic-forget = maintenance "forget" [
+        ''--host "$(${pkgs.coreutils}/bin/uname -n)"''
+        "--path ${escapeShellArg "/tmp/${cfg.pool}"}"
+        "--keep-hourly ${toString retention.keepHourly}"
+        "--keep-daily ${toString retention.keepDaily}"
+        "--keep-weekly ${toString retention.keepWeekly}"
+        "--keep-monthly ${toString retention.keepMonthly}"
+      ];
+      systemd.services.restic-prune = maintenance "prune" [];
 
       systemd.services.restic-init = {
         unitConfig = {

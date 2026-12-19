@@ -68,6 +68,7 @@
         ];
       };
     in {
+      restic-retention = import ./tests/restic-retention.nix {inherit pkgs nixpkgs system;};
       local-dns = pkgs.testers.runNixOSTest {
         name = "nixthings-local-dns";
         nodes.machine = {
