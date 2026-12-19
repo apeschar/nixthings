@@ -27,7 +27,7 @@ in
   assert !(disabled.systemd.timers ? restic-forget) && !(disabled.systemd.services ? restic-prune);
   assert hourly.kibo.restic.retention.keepHourly == 48;
   assert daily.systemd.services.restic-forget.script == services.restic-forget.script;
-  assert pkgs.lib.hasInfix "--keep-within-hourly 48h" services.restic-forget.script;
+  assert pkgs.lib.hasInfix (pkgs.lib.escapeShellArgs ["--keep-within-hourly" "48h"]) services.restic-forget.script;
   assert timers.restic-forget.timerConfig.Persistent && timers.restic-prune.timerConfig.Persistent;
   assert builtins.elem "restic.service" services.restic-forget.after;
   assert builtins.elem "restic.service" services.restic-prune.after;

@@ -123,7 +123,7 @@ with lib; {
       mkIf retention.enable {
         script = ''
           ${lock}
-          exec ${cfg.package}/bin/restic --cache-dir=${escapeShellArg cfg.cacheDirectory} ${command} ${concatStringsSep " " args}
+          exec ${lib.escapeShellArgs (["${cfg.package}/bin/restic" "--cache-dir=${cfg.cacheDirectory}" command] ++ args)} ${optionalString (command == "forget") ''--host "$(${pkgs.coreutils}/bin/uname -n)"''}
         '';
         after =
           ["restic.service" "restic-prune-cache.service"]
@@ -263,14 +263,17 @@ with lib; {
 
       systemd.timers.restic-forget = maintenanceTimer retention.forgetAt;
       systemd.timers.restic-prune = maintenanceTimer retention.pruneAt;
-      systemd.services.restic-forget = maintenance "forget" [
-        ''--host "$(${pkgs.coreutils}/bin/uname -n)"''
-        "--path ${escapeShellArg "/tmp/${cfg.pool}"}"
-        (optionalString (retention.keepHourly > 0) "--keep-within-hourly ${toString retention.keepHourly}h")
-        "--keep-daily ${toString retention.keepDaily}"
-        "--keep-weekly ${toString retention.keepWeekly}"
-        "--keep-monthly ${toString retention.keepMonthly}"
-      ];
+      systemd.services.restic-forget = maintenance "forget" ([
+          "--path"
+          "/tmp/${cfg.pool}"
+          "--keep-daily"
+          (toString retention.keepDaily)
+          "--keep-weekly"
+          (toString retention.keepWeekly)
+          "--keep-monthly"
+          (toString retention.keepMonthly)
+        ]
+        ++ optionals (retention.keepHourly > 0) ["--keep-within-hourly" "${toString retention.keepHourly}h"]);
       systemd.services.restic-prune = maintenance "prune" [];
 
       systemd.services.restic-init = {
