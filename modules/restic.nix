@@ -160,23 +160,32 @@ with lib; {
         inherit (cfg) pool;
         snapshotName = "restic";
         destroySnapshotsScript = pkgs.writeShellScript "restic-destroy-snapshots" ''
-          tries=30
+          set -euo pipefail
+          root=${lib.escapeShellArg pool}
+          snapshots=$(zfs list -t snapshot -Ho name "$root")
+          while IFS= read -r snapshot; do
+            [[ $snapshot =~ @${snapshotName}-[0-9a-f]{16}$ ]] || continue
+            # An interrupted pre-upgrade backup can leave clones behind. Only
+            # remove exact legacy names with a matching origin in this subtree.
+            tag=''${snapshot#*@}
+            zpool=''${root%%/*}
+            datasets=$(zfs list -H -d 1 -o name,origin "$zpool")
+            while IFS=$'\t' read -r clone origin; do
+              [[ $origin == "$snapshot" || $origin == "$root/"*"@$tag" ]] || continue
+              dataset=''${origin%@*}
+              if [[ $clone == "$zpool/restic-clone--''${dataset//\//-}--$tag" ]]; then
+                zfs destroy "$clone"
+              fi
+            done <<< "$datasets"
 
-          sleep 1
-
-          while ! zfs list -t snapshot -Ho name ${lib.escapeShellArg pool} |
-            grep ${lib.escapeShellArg "@${snapshotName}-"} |
-            xargs -r -d'\n' -n 1 zfs destroy -R -f
-          do
-            sleep 10
-            ((tries--))
-            if [[ $tries -le 0 ]]; then
-              echo "Could not destroy snapshots" >&2
-              exit 1
-            fi
-          done
-
-          echo "Successfully destroyed snapshots" >&2
+            # The service namespace releases mounts on exit. Never recursively
+            # destroy dependent clones; a busy snapshot may need a short retry.
+            tries=30
+            until zfs destroy -r "$snapshot"; do
+              ((--tries)) || exit 1
+              sleep 10
+            done
+          done <<< "$snapshots"
         '';
         script = pkgs.writeShellScript "restic" ''
           set -euo pipefail
@@ -188,25 +197,8 @@ with lib; {
 
           zfs snapshot -r ${lib.escapeShellArg pool}"@$snapshotName"
 
-          zfs list -H -o name -r ${lib.escapeShellArg pool} | while read dataset; do
-            ${lib.concatMapStringsSep "\n" (fs: ''
-              if [[ $dataset = */restic-clone--* ]]; then
-                continue
-              fi
-              if [[ $dataset = ${lib.escapeShellArg fs} ]]; then
-                echo "Skipping filesystem: $dataset" >&2
-                continue
-              fi
-            '')
-            excludeFilesystems}
-            echo "Mounting filesystem: $dataset" >&2
-            cloneName=''${dataset//-/--}
-            cloneName=''${dataset//\//-}
-            clone=${lib.escapeShellArg (builtins.elemAt (builtins.split "/" pool) 0)}"/restic-clone--$cloneName--$snapshotName"
-            zfs clone -o mountpoint=legacy "$dataset@$snapshotName" "$clone"
-            mkdir -p "/tmp/$dataset"
-            mount -t zfs "$clone" "/tmp/$dataset"
-          done
+          ${pkgs.python3}/bin/python3 ${./restic-mount.py} \
+            ${lib.escapeShellArg pool} "$snapshotName" ${lib.escapeShellArgs excludeFilesystems}
 
           cd /tmp
 
