@@ -19,12 +19,9 @@
         }
       ];
     }).config;
-  disabled = evaluate {};
-  hourly = evaluate {retention.enable = true;};
-  daily = evaluate {
-    startAt = "daily";
-    retention.enable = true;
-  };
+  disabled = evaluate {retention.enable = false;};
+  hourly = evaluate {};
+  daily = evaluate {startAt = "daily";};
   inherit (hourly.systemd) services timers;
 in
   assert !(disabled.systemd.timers ? restic-forget) && !(disabled.systemd.services ? restic-prune);

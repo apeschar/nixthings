@@ -65,11 +65,15 @@ with lib; {
       };
 
       retention = {
-        enable = mkEnableOption ''
-          scheduled snapshot removal and repository pruning. Use a dedicated
-          repository with recoverable deletes; never grant the host permission
-          to permanently delete object versions
-        '';
+        enable = mkOption {
+          type = types.bool;
+          default = true;
+          description = ''
+            Schedule snapshot removal and repository pruning. Use a dedicated
+            repository with recoverable deletes; never grant the host permission
+            to permanently delete object versions.
+          '';
+        };
 
         keepHourly = mkOption {
           type = types.ints.unsigned;
