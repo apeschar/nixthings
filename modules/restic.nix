@@ -77,11 +77,8 @@ with lib; {
 
         keepHourly = mkOption {
           type = types.ints.unsigned;
-          default =
-            if config.kibo.restic.startAt == "daily"
-            then 0
-            else 48;
-          defaultText = literalExpression ''if config.kibo.restic.startAt == "daily" then 0 else 48'';
+          default = 48;
+          description = "Keep hourly snapshots within this many hours of the latest snapshot. Zero disables hourly retention.";
         };
         keepDaily = mkOption {
           type = types.ints.unsigned;
@@ -269,7 +266,7 @@ with lib; {
       systemd.services.restic-forget = maintenance "forget" [
         ''--host "$(${pkgs.coreutils}/bin/uname -n)"''
         "--path ${escapeShellArg "/tmp/${cfg.pool}"}"
-        "--keep-hourly ${toString retention.keepHourly}"
+        (optionalString (retention.keepHourly > 0) "--keep-within-hourly ${toString retention.keepHourly}h")
         "--keep-daily ${toString retention.keepDaily}"
         "--keep-weekly ${toString retention.keepWeekly}"
         "--keep-monthly ${toString retention.keepMonthly}"
